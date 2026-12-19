@@ -1,0 +1,10 @@
+{
+  "description": "Delivers a tailored application module designed to optimize performance and enhance user experience for specific business needs.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

@@ -1,0 +1,436 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ProjectStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  ON_HOLD
+  CLOSED
+}
+
+enum AppointmentStatus {
+  SCHEDULED
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+}
+
+enum AttendanceType {
+  CHECK_IN
+  CHECK_OUT
+}
+
+enum CrmConnectionStatus {
+  ACTIVE
+  INACTIVE
+  ERROR
+}
+
+enum CrmAuthType {
+  API_KEY
+  BEARER_TOKEN
+  BASIC_AUTH
+  OAUTH2
+}
+
+enum CrmHttpMethod {
+  GET
+  POST
+}
+
+// ============================================================
+// ROLE
+// ============================================================
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  users       User[]
+  permissions RolePermission[]
+}
+
+// ============================================================
+// PERMISSION
+// ============================================================
+
+model Permission {
+  id          Int     @id @default(autoincrement())
+  code        String  @unique
+  name        String
+  description String?
+  module      String
+
+  roles RolePermission[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// ROLE PERMISSION
+// ============================================================
+
+model RolePermission {
+  id Int @id @default(autoincrement())
+
+  roleId       Int
+  permissionId Int
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([roleId, permissionId])
+}
+
+// ============================================================
+// USER
+// ============================================================
+
+model User {
+  id           Int        @id @default(autoincrement())
+  employeeCode String     @unique
+  firstName    String
+  lastName     String?
+  email        String     @unique
+  phone        String?
+  passwordHash String
+  status       UserStatus @default(ACTIVE)
+
+  roleId Int
+  role   Role @relation(fields: [roleId], references: [id])
+
+  projects     ProjectUser[]
+  attendance   Attendance[]
+  appointments Appointment[] @relation("CreatedAppointments")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// PROJECT
+// ============================================================
+
+model Project {
+  id          Int     @id @default(autoincrement())
+  projectCode String  @unique
+  name        String
+  location    String?
+
+  // GPS / Geofence
+  latitude       Decimal? @db.Decimal(10, 7)
+  longitude      Decimal? @db.Decimal(10, 7)
+  locationRadius Int      @default(200)
+
+  reraNumber     String?
+  reraRegistered DateTime?
+  status         ProjectStatus @default(DRAFT)
+
+  users        ProjectUser[]
+  clients      Client[]
+  appointments Appointment[]
+  attendance   Attendance[]
+
+  // Multiple CRM connections can belong to one project
+  crmConnections CrmConnection[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// PROJECT USER
+// ============================================================
+
+model ProjectUser {
+  id Int @id @default(autoincrement())
+
+  projectId Int
+  userId    Int
+
+  isActive   Boolean  @default(true)
+  assignedAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([projectId])
+  @@index([userId])
+}
+
+// ============================================================
+// CLIENT
+// ============================================================
+
+model Client {
+  id         Int     @id @default(autoincrement())
+  clientCode String  @unique
+  firstName  String
+  lastName   String?
+  email      String?
+  phone      String?
+  address    String?
+
+  projectId Int
+  project   Project @relation(fields: [projectId], references: [id])
+
+  appointments Appointment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// APPOINTMENT
+// ============================================================
+
+model Appointment {
+  id              Int               @id @default(autoincrement())
+  title           String
+  appointmentDate DateTime
+  status          AppointmentStatus @default(SCHEDULED)
+  notes           String?
+
+  clientId    Int
+  projectId   Int
+  createdById Int
+
+  client    Client  @relation(fields: [clientId], references: [id])
+  project   Project @relation(fields: [projectId], references: [id])
+  createdBy User    @relation("CreatedAppointments", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// ATTENDANCE
+// ============================================================
+
+model Attendance {
+  id Int @id @default(autoincrement())
+
+  userId    Int
+  projectId Int
+
+  type      AttendanceType
+  timestamp DateTime       @default(now())
+
+  latitude  Decimal? @db.Decimal(10, 7)
+  longitude Decimal? @db.Decimal(10, 7)
+
+  distanceFromProject Int?
+
+  ipAddress String?
+  userAgent String?
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, timestamp])
+  @@index([projectId, timestamp])
+}
+
+// ============================================================
+// CRM CONNECTION
+// ============================================================
+
+model CrmConnection {
+  id Int @id @default(autoincrement())
+
+  // ==========================================================
+  // PROJECT
+  // ==========================================================
+
+  projectId Int
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // ==========================================================
+  // CRM INFORMATION
+  // ==========================================================
+
+  name     String
+  provider String
+  baseUrl  String
+
+  // ==========================================================
+  // AUTHENTICATION
+  // ==========================================================
+
+  authType CrmAuthType
+
+  apiKey      String?
+  bearerToken String?
+
+  username String?
+  password String?
+
+  // ==========================================================
+  // API ENDPOINTS
+  // ==========================================================
+
+  endpoints CrmApiEndpoint[]
+
+  // ==========================================================
+  // CONNECTION STATE
+  // ==========================================================
+
+  status   CrmConnectionStatus @default(INACTIVE)
+  isActive Boolean             @default(false)
+
+  // ==========================================================
+  // SYNCHRONIZATION
+  // ==========================================================
+
+  lastSyncAt      DateTime?
+  lastSyncStatus  String?
+  lastSyncMessage String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+  @@index([provider])
+}
+
+// ============================================================
+// CRM API ENDPOINT
+// ============================================================
+
+model CrmApiEndpoint {
+  id Int @id @default(autoincrement())
+
+  // ==========================================================
+  // CRM CONNECTION
+  // ==========================================================
+
+  crmConnectionId Int
+  crmConnection   CrmConnection @relation(fields: [crmConnectionId], references: [id], onDelete: Cascade)
+
+  // ==========================================================
+  // ENDPOINT INFORMATION
+  // ==========================================================
+
+  name        String
+  description String?
+
+  // Examples:
+  // CUSTOMER
+  // PROJECT
+  // UNIT
+  // APPOINTMENT
+  // REGISTRATION
+
+  apiType String
+
+  // ==========================================================
+  // HTTP CONFIGURATION
+  // ==========================================================
+
+  method CrmHttpMethod @default(GET)
+
+  // Example:
+  // /api/customers
+  // /v1/customer/list
+
+  path String
+
+  // Optional complete URL override
+  fullUrl String?
+
+  // ==========================================================
+  // REQUEST / RESPONSE
+  // ==========================================================
+
+  requestContentType  String? @default("application/json")
+  responseContentType String? @default("application/json")
+
+  // ==========================================================
+  // PAGINATION
+  // ==========================================================
+
+  paginationEnabled Boolean @default(false)
+
+  pageParameter   String?
+  limitParameter  String?
+  defaultPageSize Int?
+
+  // ==========================================================
+  // CLIENT FIELD MAPPING
+  // ==========================================================
+
+  // CRM unique customer ID
+  clientIdField String?
+
+  // Customer first name
+  firstNameField String?
+
+  // Customer last name
+  lastNameField String?
+
+  // Customer email
+  emailField String?
+
+  // Customer mobile
+  phoneField String?
+
+  // Customer address
+  addressField String?
+
+  // CRM project identifier
+  projectField String?
+
+  // Unit / Flat number
+  unitNumberField String?
+
+  // ==========================================================
+  // ENDPOINT STATUS
+  // ==========================================================
+
+  isActive Boolean @default(true)
+
+  // ==========================================================
+  // SYNCHRONIZATION
+  // ==========================================================
+
+  lastSyncAt      DateTime?
+  lastSyncStatus  String?
+  lastSyncMessage String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([crmConnectionId])
+  @@index([apiType])
+  @@index([isActive])
+}
